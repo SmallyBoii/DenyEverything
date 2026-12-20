@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Deny Everything",
-  "version": "0.1.0",
-  "description": "Answers cookie and tracking banners with a complete no: every consent switch, every legitimate-interest switch, every vendor.",
+  "version": "0.2.1",
+  "description": "Rejects optional cookies and checks vendor choices, legitimate interests and consent results where supported.",
   "author": "SmallyBoii",
   "browser_specific_settings": {
     "gecko": {
@@ -20,7 +20,7 @@
     "48": "icons/icon.svg",
     "96": "icons/icon.svg"
   },
-  "permissions": ["storage"],
+  "permissions": ["storage", "declarativeNetRequestWithHostAccess"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "scripts": ["src/background.js"]
@@ -39,6 +39,7 @@
         "src/content/text.js",
         "src/content/dom.js",
         "src/content/rules.js",
+        "src/content/tcf.js",
         "src/content/engine.js",
         "src/content/bootstrap.js"
       ]

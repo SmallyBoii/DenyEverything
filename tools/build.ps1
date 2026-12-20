@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 $out = Join-Path $dist "deny-everything-$version.zip"
 if (Test-Path $out) { Remove-Item $out }
 
-$include = @('manifest.json', 'LICENSE', 'icons', 'src')
+$include = @('manifest.json', 'LICENSE', 'Licenses', 'icons', 'src')
 
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem

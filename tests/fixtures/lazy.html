@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>lazy</title>
+<div role="dialog">Cookie settings and vendor choices
+<label><input type="checkbox"> Analytics</label>
+<button id="expand" aria-expanded="false">Show more</button><section></section>
+<button id="save">Save preferences</button></div>
+<script>
+window.state={};const section=document.querySelector('section');
+document.getElementById('expand').onclick=e=>{e.target.hidden=true;setTimeout(()=>{section.innerHTML='<label data-vendor-id="1"><input type="checkbox" checked>First</label><nav><button>Next page</button></nav>';
+section.querySelector('button').onclick=()=>{state.first=section.querySelector('input').checked;section.innerHTML='<label data-vendor-id="2"><input type="checkbox" checked>Second</label>'}},650)};
+document.getElementById('save').onclick=()=>{state.saved=true;state.second=section.querySelector('input')?.checked;document.querySelector('div').hidden=true}
+</script>

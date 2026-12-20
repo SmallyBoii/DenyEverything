@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  const DE = (root.DE = root.DE || {});
+  const DE = (root.DE ||= /** @type {ConsentModules} */ ({}));
 
   const norm = (s) =>
     String(s == null ? '' : s)
@@ -40,7 +40,7 @@
   // "No to everything" buttons.
   const REJECT = compile([
     // English
-    'reject all', 'reject everything', 'reject non-essential', 'reject optional', 'reject unnecessary',
+    'nie wyrażam zgody', 'не давам съгласие', 'accept only essential cookies', 'accept only necessary cookies', 'allow only essential cookies', 'allow only necessary cookies', 'reject all', 'reject everything', 'reject non-essential', 'reject optional', 'reject unnecessary',
     'decline all', 'decline optional', 'decline non-essential', 'decline everything',
     'deny all', 'deny everything', 'refuse all', 'refuse everything', 'disagree to all', 'disagree with all',
     'do not consent', "don't consent", 'do not accept', "don't accept", 'i do not accept', "i don't accept",
@@ -152,7 +152,7 @@
 
   // Saves the choices made in the detailed preferences.
   const SAVE = compile([
-    'save', 'save and exit', 'save and close', 'save and continue', 'save settings', 'save preferences',
+    'потвърждаване на избора', 'guardar y salir', 'guardar y cerrar', 'save', 'save and exit', 'save and close', 'save and continue', 'save settings', 'save preferences',
     'save my preferences', 'save my choices', 'save choices', 'save selection', 'save changes', 'save consent',
     'save and apply', 'confirm', 'confirm choices', 'confirm my choices', 'confirm selection', 'confirm settings',
     'confirm preferences', 'apply', 'apply choices', 'apply settings', 'done', 'submit', 'submit choices',
@@ -282,7 +282,7 @@
   // Stems of words that mean "yes" in the languages above. Used only to VETO a button:
   // nothing that looks like an accept button is ever clicked.
   const ACCEPT_STEMS = [
-    'accept', 'agree', 'allow', 'permit', 'enable', 'got', 'ok', 'okay', 'yes', 'sure',
+    'autorizar', 'włącz', 'приеми', 'accept', 'agree', 'allow', 'permit', 'enable', 'got', 'ok', 'okay', 'yes', 'sure',
     'прием', 'съгласен', 'съгласявам', 'разреш', 'разрешавам', 'добре', 'да',
     'akzept', 'zustimm', 'einverstanden', 'zulassen', 'erlauben', 'einwillig',
     'accepter', 'autoris', 'permettre', 'oui', 'jaccept',
@@ -308,14 +308,14 @@
 
   const tooLong = (t) => !t || t.length > 90;
 
+  const stems = compile(ACCEPT_STEMS);
   function isAcceptLike(text) {
     const t = norm(text);
     if (!t) return false;
     if (CJK.test(t)) return ACCEPT_STEMS.some((s) => CJK.test(s) && t.includes(s));
     const tokens = t.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
     return tokens.some((tok) =>
-      ACCEPT_STEMS.some((s) => {
-        const stem = norm(s);
+      stems.some((stem) => {
         // very short stems must match the whole word; longer ones may be prefixes ("accepting")
         return stem.length <= 3 ? tok === stem : tok.startsWith(stem);
       })
@@ -327,7 +327,7 @@
   const mentionsSelection = (t) => SELECTION_STEMS.some((s) => t.includes(norm(s)));
 
   // "Reject all and subscribe" is the pay wall's way out, not a real "no".
-  const PAYWALL = /(^|[^\p{L}])(subscri\p{L}*|abonn\p{L}*|abo|pay|paid|purchase|buy|premium|pur|sign in|log in|login)($|[^\p{L}])|подпиш|абонир|плати/u;
+  const PAYWALL = /(^|[^\p{L}])(suscrib\p{L}*|suscrip\p{L}*|subscri\p{L}*|abonn\p{L}*|abo|pay|paid|purchase|buy|premium|pur|sign in|log in|login)($|[^\p{L}])|подпиш|абонир|плати/u;
 
   function isReject(text) {
     const t = norm(text);
@@ -340,7 +340,7 @@
 
   function isSettings(text) {
     const t = norm(text);
-    if (tooLong(t) || t.length > 60) return false;
+    if (tooLong(t) || t.length > 60 || isSave(t) || PAYWALL.test(t)) return false;
     if (isAcceptLike(t) && !mentionsSelection(t)) return false;
     return anyPhrase(t, SETTINGS) || PARTNER_COUNT.test(t);
   }
@@ -394,7 +394,7 @@
     const t = norm(text);
     if (!t || t.length > 40) return false;
     if (isReject(t) || isObject(t)) return true;
-    return /^(off|disabled?|disagree|do not allow|block|opt out|object|withdraw|inactive|изключено|изключи|не|ne|nein|non|nee|aus|desactivado|disattivato|wylaczone)$/u.test(t);
+    return /^(bloquear|rechazar|refuser|off|disabled?|disagree|do not allow|block|opt out|object|withdraw|inactive|изключено|изключи|не|ne|nein|non|nee|aus|desactivado|disattivato|wylaczone)$/u.test(t);
   }
 
   // Does this text look like it belongs to a cookie / privacy consent dialog?
@@ -419,7 +419,29 @@
     return false;
   }
 
-  DE.text = {
+  // Permit exact negative phrases even when their last word is an affirmative verb.
+  function veto(text, saving = false) {
+    const t = norm(text);
+    if (/^(?:ок|давам съгласие|получаване на съгласие|consent to all|consentir|продължи|przejdz do serwisu)/.test(t) || PAYWALL.test(t) || /^(?:do not|don.t|never|not) (?:reject|decline|object|disable|deny)|(?:withdraw|remove|undo|cancel) (?:my )?objection/.test(t)) return true;
+    if (!isAcceptLike(t)) return false;
+    if (REJECT.includes(t) || /^(?:accept|allow|use) (?:only (?:the )?(?:strictly )?(?:essential|necessary|required)( cookies)?|(?:essential|necessary) cookies only)$/.test(t)) return false;
+    return !(saving && isSave(t) && SAVE.includes(t));
+  }
+
+  // null means the intent cannot be resolved safely. Never guess on a double negative.
+  function target(label) {
+    const t = norm(label).replace(/[-‐‑]/g, ' ');
+    if (/(?:not |n.t |never |no |не )(?:opt out|object|disable|disallow|block|reject|decline|prevent|отказ)|(?:disable|withdraw|remove|cancel|reverse|undo) (?:my )?(?:opt out|objection|do not)|(?:opt out|object).*(?:opt in|do not)|(?:not |n.t )(?:(?:allow|enable) )?(?:not |disabling)|nicht widersprechen|ne pas refuser|no rechazar/.test(t)) return null;
+    if (/^(?:i |please )?(?:do not|don.t|never) (?:sell|share|track|allow|use|process|collect|target|accept)|^(?:opt out|disable|block|disallow|prevent|turn off|limit (?:the )?use|stop (?:selling|sharing)|exclude me|не (?:продава|споделя|проследя|разрешава|разреши|передава|отслежива)|никога не|отказ от|не передавать|не продавать|nicht verkaufen|kein tracking|ne pas (?:vendre|partager|suivre)|no (?:vender|compartir|rastrear)|non (?:vendere|condividere)|nao (?:vender|compartilhar)|nie (?:sprzedawaj|udostepniaj))/.test(t)) return true;
+    return t.length <= 100 && isObject(t);
+  }
+
+  const isVendor = (s) => /(?:^|[\s(])(?:vendors?|partners?|third parties|anbieter|partenaires|proveedores|fornitori|dostawcy|партньори|доставчици|партнеры)(?:$|[\s():])/u.test(norm(s));
+  const isMore = (s) => /^(?:(?:show|view|load|see) (?:more|all)(?: \d+)?(?: vendors| partners| purposes| options| details)?|more (?:vendors|partners)|покажи (?:още|всички)|още|mehr (?:anzeigen|laden)|voir plus|mostrar mas|mostra altro|pokaz wiecej)$/.test(norm(s));
+  const isNext = (s) => /^(?:next(?: page| vendors| partners)?|следващ[ао]?(?: страница)?|weiter|nachste seite|suivant|siguiente|avanti|dalej)$/.test(norm(s));
+
+  const predicates = {
+    veto, target, isVendor, isMore, isNext,
     norm,
     isReject,
     isSettings,
@@ -435,5 +457,6 @@
     looksLikeConsentText
   };
 
-  if (typeof module !== 'undefined' && module.exports) module.exports = DE.text;
-})(typeof globalThis !== 'undefined' ? globalThis : this);
+  DE.text = predicates;
+  if (typeof module !== 'undefined' && module.exports) module.exports = predicates;
+})(globalThis);

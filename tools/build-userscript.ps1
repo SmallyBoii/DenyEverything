@@ -11,9 +11,10 @@ $header = @"
 // @name         Deny Everything
 // @namespace    deny-everything
 // @version      $version
-// @description  Answers cookie and tracking banners with a complete no: every consent switch, every legitimate-interest switch, every vendor.
+// @description  Rejects optional cookies and checks vendor choices, legitimate interests and consent results where supported.
 // @author       SmallyBoii
-// @license      MIT
+// @license      Smally Public License 1.0
+// @homepageURL  https://github.com/SmallyBoii/DenyEverything
 // @match        *://*/*
 // @run-at       document-idle
 // @grant        GM_getValue
@@ -27,6 +28,7 @@ $parts = @(
   'src\content\text.js',
   'src\content\dom.js',
   'src\content\rules.js',
+  'src\content\tcf.js',
   'src\content\engine.js',
   'src\userscript\main.js'
 )
@@ -40,7 +42,11 @@ $body = foreach ($p in $parts) {
 }
 
 # UTF-8 without BOM, LF line endings (userscript managers read the header block literally)
-$text = ($header.Replace("`r`n", "`n")) + (($body -join "`n").Replace("`r`n", "`n"))
+$notices = foreach ($file in @('LICENSE', 'Licenses\Previous-MIT.txt')) {
+  $license = (Get-Content (Join-Path $root $file) -Raw -Encoding UTF8).TrimEnd()
+  "/*`n" + $license + "`n*/`n"
+}
+$text = ($header.Replace("`r`n", "`n")) + (($notices -join "`n").Replace("`r`n", "`n")) + (($body -join "`n").Replace("`r`n", "`n"))
 [System.IO.File]::WriteAllText($out, $text, (New-Object System.Text.UTF8Encoding($false)))
 
 $size = [math]::Round((Get-Item $out).Length / 1KB, 1)

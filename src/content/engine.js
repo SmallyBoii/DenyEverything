@@ -3,13 +3,9 @@
  *
  * What it does when a consent dialog shows up:
  *
- *   1. Open the detailed preferences ("Manage preferences", "Settings", ...), because the
- *      one-click "Reject all" on most dialogs only rejects *consent* and leaves every
- *      "legitimate interest" switched on.
- *   2. Switch every toggle off. Pick "Disagree" / "Object" on every radio pair. Click
- *      "Object to all" / "Disable all" buttons. Visit every tab (Purposes, Legitimate
- *      interest, Vendors, ...) and repeat, because tabs often render their toggles lazily.
- *   3. Save the choices. If that did not close the dialog, press the plain "Reject all".
+ *   1. Prefer detailed controls where a direct refusal can leave interests active.
+ *   2. Disable optional purposes, enable opt-outs and visit nested vendor choices.
+ *   3. Check changed switches, save, then check visibility and any TCF response.
  *
  * Safety rules the code keeps:
  *   - Only things inside a detected consent dialog are touched. Never the rest of the page.
@@ -21,7 +17,7 @@
 (function (root) {
   'use strict';
 
-  const DE = (root.DE = root.DE || {});
+  const DE = (root.DE ||= /** @type {ConsentModules} */ ({}));
   const T = DE.text;
   const D = DE.dom;
 
@@ -34,15 +30,17 @@
   })();
 
   const BUDGET_MS = 15000; // longest a single dialog may keep us busy
-  const LIFETIME_MS = isTop ? 45000 : 20000; // how long we keep watching for a dialog to appear
 
   const state = {
     busy: false,
     tries: new WeakMap(),
-    report: () => {},
+    report: (_info) => {},
     debug: false,
     observer: null,
-    stopTimer: null,
+    epoch: 0,
+    mode: "deep",
+    pending: false,
+    beforeAction: null,
     lastScan: 0,
     scheduled: null
   };
@@ -66,15 +64,25 @@
     return list.filter((el) => !list.some((other) => other !== el && el.contains(other)));
   }
 
+  function safe(el, saving = false) {
+    if (D.leavesPage(el) || D.isLocked(el) || !D.isVisible(el) ||
+        el.matches(D.TOGGLE_SEL + ',' + D.RADIO_SEL)) return false;
+    const owner = el.closest('button,a,[role="button"],input');
+    const labels = D.texts(el);
+    if (owner && owner !== el) labels.push(...D.texts(owner));
+    return labels.length && !labels.some(t => T.veto(t, saving));
+  }
+
   function findAction(scope, selectors, predicate) {
-    if (selectors) {
-      for (const sel of selectors) {
-        const hit = D.collect(scope, sel).find(D.isVisible);
-        if (hit) return hit;
-      }
+    const saving = predicate === T.isSave;
+    for (const sel of selectors || []) {
+      const hits = scope.matches(sel) ? [scope] : D.collect(scope, sel);
+      const hit = hits.find(el => safe(el, saving) &&
+        !D.texts(el).some(t => (predicate !== T.isSave && T.isSave(t)) ||
+          (predicate !== T.isReject && T.isReject(t)) || (predicate !== T.isSettings && T.isSettings(t))));
+      if (hit) return hit;
     }
-    if (!predicate) return null;
-    return innermost(actionables(scope, predicate))[0] || null;
+    return innermost(actionables(scope, predicate).filter(el => safe(el, saving)))[0] || null;
   }
 
   // Switches and radio buttons the person could see right now (hidden panels do not count).
@@ -90,7 +98,7 @@
   function hasWork(scope) {
     return (
       controlCount(scope, 1) > 0 ||
-      !!nextTab(scope, new Set()) ||
+      !!nextTab(scope, new Set()) || actionables(scope, T.isMore).length > 0 ||
       D.collect(scope, '[aria-expanded="false"]').some((el) => D.isVisible(el) && !D.leavesPage(el))
     );
   }
@@ -103,7 +111,7 @@
   function resolveRoot(rule, hit) {
     if (!rule.root) return hit;
     for (const sel of [].concat(rule.root)) {
-      const el = sel === 'body' ? document.body : document.querySelector(sel);
+      const el = sel === 'body' ? hit.closest('[role="dialog"],dialog') || (!isTop ? document.body : hit.closest('form') || hit) : hit.closest(sel);
       if (el) return el;
     }
     return hit;
@@ -122,9 +130,9 @@
         const rootEl = resolveRoot(rule, hit);
         const wanted = [].concat(rule.reject || [], rule.settings || [], rule.save || []);
         const visible = wanted.length
-          ? wanted.some((s) => D.collect(rootEl, s).some(D.isVisible))
+          ? wanted.some(s => (rootEl.matches(s) && D.isVisible(rootEl)) || D.collect(rootEl, s).some(D.isVisible))
           : D.isVisible(rootEl);
-        if (visible) return { rule, root: rootEl };
+        if (visible && !state.tries.has(rootEl)) return { rule, root: rootEl };
       }
     }
     return null;
@@ -138,14 +146,15 @@
     '[id*="notice" i], [class*="notice" i]';
 
   function qualifies(el, nameHit) {
-    if (!D.isVisible(el)) return false;
+    if (!el || !el.childElementCount || !D.isVisible(el)) return false;
+    if (!nameHit && !['fixed', 'sticky', 'absolute'].includes(getComputedStyle(el).position)) return false;
     const text = el.innerText || '';
     if (text.length < 15 || text.length > (isTop ? 6000 : 9000)) return false;
     if (!T.looksLikeConsentText(text)) return false;
 
     const a = describeActions(el);
     // nothing we could deny with: no reject, no settings, and no preferences screen with a save button
-    if (!a.reject && !a.settings && !(a.save && hasWork(el))) return false;
+    if (!a.reject && !a.settings && !a.accept && !(a.save && hasWork(el))) return false;
 
     const cs = getComputedStyle(el);
     const modal =
@@ -181,9 +190,9 @@
       [...el.children].slice(0, 20).forEach((child) => consider(child, false));
     }
 
-    if (!isTop && qualifies(document.body, true)) found.push(document.body); // a consent iframe: the whole frame is the dialog
+    if (!found.length && !isTop && qualifies(document.body, true)) found.push(document.body); // a consent iframe: the whole frame is the dialog
 
-    return found.filter((el) => !found.some((other) => other !== el && other.contains(el)));
+    return found.filter(el => !found.some(other => other !== el && el.contains(other) && !actionables(el).some(a => !other.contains(a))));
   }
 
   // Everything that looks like a floating dialog right now (named like a banner, or role=dialog, or position:fixed).
@@ -210,24 +219,22 @@
   }
 
   function findGeneric() {
-    const dialogs = genericDialogs();
-    return dialogs.length ? { rule: null, root: dialogs[0] } : null;
+    const el = genericDialogs().find(el => {
+      for (let p = el; p; p = p.parentElement) if (state.tries.has(p)) return false;
+      return true;
+    });
+    return el ? { rule: null, root: el } : null;
   }
 
-  // The element that holds the toggles: the dialog itself, or a panel that appeared after a click.
   function pickPanel(found, before) {
-    let best = found.root;
-    let bestN = controlCount(best, 50);
-    const consider = (el) => {
-      const n = controlCount(el, 50);
-      if (n > bestN) {
-        best = el;
-        bestN = n;
-      }
-    };
-    genericDialogs().forEach(consider);
-    if (before) overlays().filter((el) => !before.has(el)).forEach(consider);
-    return best;
+    // Funding Choices and OneTrust swap sibling panels within a persistent root.
+    if (found.rule && found.root.isConnected && hasWork(found.root)) return found.root;
+    for (const el of overlays()) {
+      if (before.has(el) || el.contains(found.root) || !hasWork(el)) continue;
+      const title = (el.getAttribute('aria-label') || '') + ' ' + (el.innerText || '').slice(0, 500);
+      if (T.looksLikeConsentText(title) || /privacy preferences|privacy settings|cookie|legitimate interest|privacy center/i.test(title)) return el;
+    }
+    return found.root;
   }
 
   // ------------------------------------------------------------------ switching things off
@@ -235,13 +242,15 @@
   const TAB_SEL = '[role="tab"], [aria-selected], [class*="tab" i], li, button, a, div[tabindex], span[tabindex], summary';
 
   function nextTab(panel, seen) {
-    const looksLikeTab = (el) => el.getAttribute('role') === 'tab' || D.texts(el).some(T.isTabLabel);
+    const looksLikeTab = (el) => D.texts(el).some(T.isTabLabel) || (el.getAttribute('role') === 'tab' && D.texts(el).some(T.isVendor));
     const found = D.collect(panel, TAB_SEL).filter((el) => {
-      if (D.leavesPage(el) || el.getAttribute('aria-selected') === 'true') return false;
+      if (el.getAttribute('aria-selected') === 'true') {
+        seen.add(T.norm(D.texts(el)[0]));
+        return false;
+      }
       if (!looksLikeTab(el)) return false;
       const labels = D.texts(el);
-      if (labels.some(T.isAcceptLike) && !labels.some(T.isTabLabel)) return false;
-      return D.isVisible(el);
+      return safe(el) && !labels.some(t => T.isSave(t) || T.isReject(t) || T.isObject(t)) && !el.hasAttribute('aria-expanded');
     });
     for (const el of innermost(found)) {
       const key = T.norm(D.texts(el)[0]);
@@ -253,259 +262,241 @@
     return null;
   }
 
-  // Is there an accept-type button right next to this one (same row)?
   function hasAcceptSibling(el) {
-    let node = el.parentElement;
-    for (let i = 0; i < 3 && node; i++, node = node.parentElement) {
-      const buttons = D.collect(node, D.ACTION_SEL);
-      if (buttons.length > 8) return false;
-      if (buttons.some((b) => b !== el && D.texts(b).some(T.isAcceptLike))) return true;
-    }
-    return false;
+    const row = el.parentElement;
+    return row && [...row.querySelectorAll(D.ACTION_SEL)].some(b => b !== el && D.texts(b).some(T.isAcceptLike));
   }
 
-  function sweep(panel, memo) {
-    let flipped = 0;
-    const now = Date.now();
+  const available = el => D.isRendered(el) || (el.labels && [...el.labels].some(D.isVisible)) ||
+    (el.matches('input') && el.parentElement && D.isVisible(el.parentElement) && !el.closest('[hidden],[aria-hidden="true"]'));
+  const expandable = el => safe(el) && !el.matches('[role="tab"]') &&
+    !D.texts(el).some(t => T.isSave(t) || T.isReject(t) || T.isObject(t));
 
-    // 1. toggles: ON -> OFF (and the odd "Object" toggle the other way round)
-    for (const el of D.collect(panel, D.TOGGLE_SEL)) {
-      const stateNow = D.toggleState(el);
-      if (stateNow === null || D.isLocked(el)) continue;
-
-      const label = D.labelOf(el);
-      const inverted = label.length <= 40 && T.isObject(label); // "Object": ON means objected
-      const wanted = inverted;
-      if (stateNow === wanted) continue;
-
-      const row = D.rowText(el);
-      if (!inverted && (T.isKeep(label) || T.isKeep(row) || T.isAlwaysOn(row))) continue;
-
-      const prior = memo.clicked.get(el);
-      if (prior && (prior.n >= 2 || now - prior.t < 600)) continue;
-      memo.clicked.set(el, { n: prior ? prior.n + 1 : 1, t: now });
-
-      D.click(el);
-      if (el.matches('input') && D.toggleState(el) === stateNow) {
-        // a hidden checkbox that ignored the click: press its visible label instead
-        const label = (el.labels && el.labels[0]) || el.closest('label');
-        if (label) D.click(label);
+  // Observe only the panel while it is changing. Wait longer for a lazy list with no new rows yet.
+  async function change(panel, act, lazy, memo) {
+    let last = performance.now(), changed = false;
+    const start = last;
+    const observer = new MutationObserver(records => {
+      last = performance.now();
+      const controls = D.TOGGLE_SEL + ',' + D.RADIO_SEL + ',[aria-expanded],button';
+      if (records.some(r => [...r.addedNodes].some(el => el instanceof Element &&
+          (el.matches(controls) || el.querySelector(controls))) ||
+          (['hidden','style'].includes(r.attributeName) && r.target instanceof Element && r.target.querySelector(controls) && D.isVisible(r.target)))) changed = true;
+    });
+    observer.observe(panel, { subtree: true, childList: true, attributes: true,
+      attributeFilter: ['aria-busy','aria-expanded','aria-checked','hidden','style'] });
+    try {
+      act();
+      while (memo.live() && panel.isConnected) {
+        await D.sleep(45);
+        const now = performance.now();
+        if (now - start > 1800) { memo.problem = 'limit'; break; }
+        if (now - last >= 90 && (!lazy || changed || now - start >= 900) &&
+            !panel.querySelector('[aria-busy="true"]')) break;
       }
-      flipped++;
-    }
+    } finally { observer.disconnect(); D.invalidate(); }
+  }
 
-    // 2. Agree / Disagree style radio pairs
+  function toggles(panel, memo) {
+    const list = [];
+    for (const el of D.collect(panel, D.TOGGLE_SEL)) {
+      if (!el.isConnected || D.isLocked(el) || !available(el) || el.querySelector(D.TOGGLE_SEL)) continue;
+      const label = D.labelOf(el);
+      const row = D.rowText(el);
+      if (T.isKeep(label) || T.isAlwaysOn(label) || T.isKeep(row) || T.isAlwaysOn(row)) continue;
+      const wanted = T.target(label || row);
+      const current = () => D.toggleState(el);
+      if (wanted === null || current() === null || D.leavesPage(el)) { memo.problem = 'ambiguous'; continue; }
+      if (memo.vendor || el.closest('[data-vendor-id],[class*="vendor-row" i],[id*="vendor-list" i]')) {
+        const name = (el.matches('.gvl-vendor,.atp-vendor') && el.getAttribute('data-id')) || el.closest('[data-vendor-id]')?.getAttribute('data-vendor-id') || T.norm(row || label);
+        if (name) memo.vendors.add(name);
+      }
+      if (current() !== wanted) list.push({ el, ok: () => current() === wanted });
+    }
     for (const group of D.radioGroups(panel)) {
       if (group.length < 2 || group.some(D.isLocked)) continue;
-      const negative = group.find((el) => T.isNegativeChoice(D.labelOf(el)));
-      if (!negative || D.radioChecked(negative)) continue;
-      const row = D.rowText(negative, group);
-      if (T.isKeep(row) || T.isAlwaysOn(row)) continue;
-      const prior = memo.clicked.get(negative);
-      if (prior && (prior.n >= 2 || now - prior.t < 600)) continue;
-      memo.clicked.set(negative, { n: prior ? prior.n + 1 : 1, t: now });
-      D.click(negative);
-      flipped++;
+      const el = group.find(e => T.isNegativeChoice(D.labelOf(e)) && !T.veto(D.labelOf(e)));
+      if (!el || !available(el) || D.radioChecked(el)) continue;
+      const row = D.rowText(el, group);
+      if (!T.isKeep(row) && !T.isAlwaysOn(row)) list.push({ el, ok: () => D.radioChecked(el) });
     }
+    return list;
+  }
 
-    // 2b. per-purpose Accept / Reject button pairs (no aria state): press Reject on each.
-    // A single pair is just the banner's own buttons, so only act when there is a list of them.
-    const pairs = innermost(actionables(panel, T.isChoiceNo)).filter(hasAcceptSibling);
-    if (pairs.length >= 2 || (memo.inPanel && pairs.length >= 1)) {
-      const seenNo = new Map();
-      for (const el of pairs) {
-        const label = T.norm(D.texts(el)[0]);
-        const index = seenNo.get(label) || 0;
-        seenNo.set(label, index + 1);
-        const key = 'no:' + label + '#' + index;
-        if (memo.buttons.has(key)) continue;
-        memo.buttons.add(key);
+  async function sweep(panel, memo) {
+    const pairs = innermost(actionables(panel, T.isChoiceNo)).filter(el => safe(el) && hasAcceptSibling(el));
+    const bulk = innermost(actionables(panel, t => T.isObject(t) || T.isDisableAll(t))).filter(el => safe(el));
+    const actions = (pairs.length >= 2 || (pairs.length && !D.collect(panel,D.TOGGLE_SEL).length && actionables(panel,T.isSave).length) ? pairs : []).concat(bulk);
+    for (const el of actions) {
+      if (!memo.live() || memo.buttons.has(el) || !safe(el)) continue;
+      memo.buttons.add(el);
+      D.click(el);
+    }
+    if (actions.length) await D.sleep(80);
+    for (let pass = 0; pass < 10 && memo.live(); pass++) {
+      const wrong = toggles(panel, memo);
+      if (!wrong.length) return;
+      const pending = [];
+      for (const item of wrong) {
+        const { el, ok } = item;
+        if (!memo.live() || !el.isConnected || ok() || memo.clicked.has(el)) continue;
+        memo.clicked.add(el);
         D.click(el);
-        flipped++;
+        if (ok()) memo.flips++;
+        else pending.push(item);
+        if (memo.flips && memo.flips % 100 === 0) await D.sleep(0);
+      }
+      await D.sleep(pending.length ? 320 : 80);
+      for (const { el, ok } of pending) if (el.isConnected && ok()) memo.flips++;
+      if (wrong.every(item => !item.el.isConnected || item.ok())) continue;
+      if (toggles(panel, memo).some(item => memo.clicked.has(item.el))) {
+        memo.problem = 'unchanged';
+        return;
       }
     }
-
-    // 3. "Object to all" / "Disable all" buttons: once each
-    const seenLabel = new Map();
-    for (const el of innermost(actionables(panel, (t) => T.isObject(t) || T.isDisableAll(t)))) {
-      const labels = D.texts(el);
-      const label = T.norm(labels[0]);
-      const index = seenLabel.get(label) || 0;
-      seenLabel.set(label, index + 1);
-      const key = label + '#' + index;
-      if (memo.buttons.has(key)) continue;
-      memo.buttons.add(key);
-      D.click(el);
-      flipped++;
-    }
-
-    return flipped;
+    if (toggles(panel, memo).length) memo.problem = 'limit';
   }
 
-  async function expandSections(panel, memo) {
-    let opened = 0;
-    for (const el of D.collect(panel, '[aria-expanded="false"]')) {
-      if (opened >= 25) break;
-      if (memo.expanded.has(el) || !D.isVisible(el) || D.leavesPage(el) || D.isLocked(el)) continue;
-      if (el.getAttribute('role') === 'tab') continue;
-      if (D.texts(el).some((t) => T.isAcceptLike(t) || T.isReject(t))) continue;
-      memo.expanded.add(el);
-      D.click(el);
-      opened++;
+  async function walk(panel, memo) {
+    const tabs = new Set();
+    const seenPages = new Set();
+    const touched = new WeakSet();
+    for (let step = 0; step < 80 && memo.live(); step++) {
+      await sweep(panel, memo);
+      if (!memo.live() || !panel.isConnected) break;
+      // Funding Choices has a separate vendor screen. Its "show more" links
+      // display data disclosures, not additional switches.
+      if (panel.matches('.fc-consent-root')) {
+        const vendors = D.collect(panel, '.fc-manage-vendors').find(el => !touched.has(el) && safe(el));
+        if (!vendors) return;
+        touched.add(vendors);
+        memo.vendor = true;
+        await change(panel, () => D.click(vendors), true, memo);
+        if (!D.collect(panel, '.fc-vendor-preferences-dialog').some(D.isVisible)) memo.problem = 'unchanged';
+        continue;
+      }
+      const more = D.collect(panel,'[aria-expanded="false"],details:not([open]) > summary')
+        .filter(el => !touched.has(el) && expandable(el)).slice(0, 1);
+      if (more.length) {
+        await change(panel, () => {
+          for (const el of more) if (memo.live() && expandable(el)) {
+            touched.add(el);
+            D.click(el);
+          }
+        }, true, memo);
+        continue;
+      }
+      const load = actionables(panel, T.isMore).find(expandable);
+      const page = actionables(panel, T.isNext).find(el => expandable(el) &&
+        (memo.vendor || el.closest('[class*="pagin" i],nav,[role="navigation"]') || D.texts(el).some(T.isVendor)));
+      const next = load || page || nextTab(panel, tabs);
+      if (!next) return;
+      const label = D.texts(next).join(' ');
+      if (load || page) {
+        const key = label + ':' + (panel.innerText || '').slice(-1500) + ':' + D.collect(panel, D.TOGGLE_SEL).length;
+        if (seenPages.has(key)) { memo.problem = 'pagination'; return; }
+        seenPages.add(key);
+      }
+      if (!load && !page) memo.vendor = T.isVendor(label);
+      else if (T.isVendor(label)) memo.vendor = true;
+      await change(panel, () => D.click(next), true, memo);
     }
-    if (opened) await D.sleep(150);
-    return opened;
+    memo.problem = 'limit';
   }
-
-  async function sweepAll(panel, memo, deadline, walkTabs) {
-    const t0 = performance.now();
-    let flipped = sweep(panel, memo);
-    const t1 = performance.now();
-    const opened = await expandSections(panel, memo);
-    if (opened) flipped += sweep(panel, memo);
-    const t2 = performance.now();
-
-    const seen = new Set();
-    let tabs = 0;
-    for (let i = 0; walkTabs && i < 10 && Date.now() < deadline; i++) {
-      const tab = nextTab(panel, seen);
-      if (!tab) break;
-      tabs++;
-      D.click(tab);
-      await D.sleep(200);
-      flipped += sweep(panel, memo);
-      if (await expandSections(panel, memo)) flipped += sweep(panel, memo);
-    }
-    log('timing: first sweep ' + Math.round(t1 - t0) + 'ms, expand ' + Math.round(t2 - t1) + 'ms (' + opened + ' opened), tabs ' + tabs + ' in ' + Math.round(performance.now() - t2) + 'ms');
-    return flipped;
-  }
-
-  // ------------------------------------------------------------------ one dialog, start to finish
-
-  const stillShowing = (...els) => els.some((el) => el && el.isConnected && D.isVisible(el));
 
   async function handle(found) {
-    const started = Date.now();
-    const deadline = started + BUDGET_MS;
-    const { rule } = found;
-    const root = found.root;
-    const memo = { clicked: new WeakMap(), buttons: new Set(), expanded: new WeakSet(), inPanel: false };
-    const result = { cmp: rule ? rule.name : 'generic', toggles: 0, action: null };
-
-    log('dialog found:', result.cmp, root);
-
-    const rejectAll = (scope) => findAction(scope, rule && rule.reject, T.isReject);
-
-    // platforms whose reject button already means "everything"
-    if (rule && rule.quick) {
-      const btn = rejectAll(root);
-      if (btn) {
-        D.click(btn);
-        result.action = 'reject';
+    const { rule } = found, banner = found.root;
+    const epoch = state.epoch, deadline = Date.now() + BUDGET_MS;
+    const memo = { clicked: new WeakSet(), buttons: new WeakSet(), vendors: new Set(), vendor: false,
+      flips: 0, problem: '', live: () => epoch === state.epoch && Date.now() < deadline };
+    const result = { id: '', cmp: rule?.name || 'generic', toggles: 0, vendors: 0, action: '', verification: 'unverified', reason: '' };
+    let panel = banner;
+    const reject = scope => findAction(scope, rule?.reject, T.isReject);
+    const save = scope => findAction(scope, rule?.save, T.isSave);
+    const showing = el => el.isConnected && ((D.isVisible(el) && el !== document.body && !el.matches("#onetrust-consent-sdk, #usercentrics-root, .fc-consent-root")) || actionables(el).length > 0);
+    const visible = () => showing(banner) || showing(panel);
+    const watcher = DE.tcf?.watch(window);
+    try {
+      // Consume the CMP's initial snapshot before arming the listener.
+      if (watcher) await D.sleep(65);
+      const quick = state.mode === 'quick' || (rule?.quick && reject(banner));
+      if (!quick && !controlCount(banner, 1)) {
+        const open = findAction(banner, rule?.settings, T.isSettings);
+        if (open && memo.live()) {
+          const before = new Set(overlays());
+          D.click(open);
+          for (let i = 0; i < 12 && memo.live(); i++) {
+            await D.sleep(i < 3 ? 90 : 175);
+            panel = pickPanel(found, before);
+            if (panel !== banner) state.tries.set(panel, true);
+            if (hasWork(panel)) break;
+          }
+        }
+      }
+      let button;
+      if (!quick && hasWork(panel)) {
+        await walk(panel, memo);
+        result.toggles = memo.flips;
+        result.vendors = memo.vendors.size;
+        if (!memo.problem && memo.live()) button = save(panel) || (panel !== banner && save(banner));
+      }
+      if (button) result.action = 'save';
+      else {
+        button = reject(panel) || (panel !== banner && reject(banner));
+        if (button) result.action = 'reject';
+      }
+      if (!button || !memo.live()) {
+        result.reason = memo.problem || (!memo.live() ? 'limit' : 'no-safe-action');
         return result;
       }
-    }
-
-    // open the detailed preferences unless the toggles are already on screen
-    let panel = root;
-    if (controlCount(root, 2) < 2) {
-      const open = findAction(root, rule && rule.settings, T.isSettings);
-      if (open) {
-        log('opening preferences');
-        const before = new Set(overlays());
-        D.click(open);
-        for (let i = 0; i < 4; i++) {
-          await D.sleep(i === 0 ? 450 : 500);
-          panel = pickPanel(found, before);
-          if (hasWork(panel)) break;
+      if (state.beforeAction) {
+        result.id = Array.from(crypto.getRandomValues(new Uint32Array(3))).join('-');
+        await state.beforeAction({ ...result });
+        if (!memo.live() || !safe(button, result.action === 'save')) {
+          result.reason = 'unchanged';
+          return result;
         }
       }
-    } else {
-      panel = pickPanel(found);
-    }
-
-    if (hasWork(panel)) {
-      for (let pass = 0; pass < 4 && Date.now() < deadline; pass++) {
-        memo.inPanel = panel !== root;
-        const n = await sweepAll(panel, memo, deadline, pass === 0);
-        result.toggles += n;
-        log('pass', pass + 1, 'switched off', n);
-        if (!n) break;
-        await D.sleep(250);
+      watcher?.arm();
+      D.click(button);
+      for (let i = 0; i < 15 && memo.live(); i++) {
+        await D.sleep(80);
+        if (!visible() && i >= 2 && (!watcher || watcher.result)) break;
       }
-
-      const save = findAction(panel, rule && rule.save, T.isSave) || (panel !== root ? findAction(root, rule && rule.save, T.isSave) : null);
-      if (save) {
-        log('saving');
-        D.click(save);
-        result.action = 'save';
-        await D.sleep(900);
-      } else {
-        const btn = rejectAll(panel) || rejectAll(root);
-        if (btn) {
-          D.click(btn);
-          result.action = 'reject';
-          await D.sleep(600);
-        }
-      }
-
-      if (stillShowing(root, panel) && result.action === 'save') {
-        const btn = rejectAll(panel) || rejectAll(root);
-        if (btn) {
-          log('still open after saving: pressing reject all');
-          D.click(btn);
-          result.action = 'save+reject';
-          await D.sleep(600);
-        }
-      }
-      // a dialog that is still there insists on something we will not do (usually "consent or pay")
-      result.stillOpen = stillShowing(root, panel);
+      if (watcher?.result) Object.assign(result, watcher.result, { vendors: watcher.result.vendors || result.vendors });
+      if (visible()) result.reason = 'open';
+      else if (result.verification === 'partial') result.reason = 'remaining';
+      else if (memo.problem && result.verification !== 'verified') result.reason = memo.problem;
+      else if (!memo.live()) result.reason = 'limit';
       return result;
-    }
-
-    // no preferences screen at all: the plain reject button is all there is
-    const btn = rejectAll(root);
-    if (btn) {
-      D.click(btn);
-      result.action = 'reject';
-    }
-    return result;
+    } finally { watcher?.close(); }
   }
 
-  // ------------------------------------------------------------------ watching the page
-
   async function scan() {
-    if (state.busy) return;
+    if (state.busy) { state.pending = true; return; }
     const found = findKnown() || findGeneric();
     if (!found) return;
-
-    const tries = state.tries.get(found.root) || 0;
-    if (tries >= 2) return;
-    state.tries.set(found.root, tries + 1);
-
+    state.tries.set(found.root, true);
+    const epoch = state.epoch;
     state.busy = true;
     try {
       const result = await handle(found);
-      if (result.action && result.stillOpen) {
-        log('did what it could, but the dialog is still open', result);
-        state.report({ kind: 'stuck', cmp: result.cmp, toggles: result.toggles });
-      } else if (result.action) {
-        log('done', result);
-        state.report({ kind: 'denied', cmp: result.cmp, toggles: result.toggles, action: result.action });
-      } else {
-        log('found a dialog but nothing to deny it with', found.root);
-        state.report({ kind: 'stuck', cmp: result.cmp });
-      }
+      if (epoch !== state.epoch) return;
+      log(result);
+      state.report({ ...result, kind: result.reason ? 'stuck' : 'denied' });
+      if (!result.reason) state.pending = true;
     } catch (e) {
       log('error', e);
+      if (epoch === state.epoch) state.report({kind:'stuck', cmp: found.rule?.name || 'generic', reason:'error'});
     } finally {
       state.busy = false;
+      if (state.pending && state.observer) { state.pending = false; schedule(); }
     }
   }
 
   function schedule() {
-    if (state.scheduled) return;
-    const wait = Math.max(0, 400 - (Date.now() - state.lastScan));
+    if (state.scheduled || !state.observer) return;
+    const wait = Math.max(0, (state.busy ? 800 : 400) - (Date.now() - state.lastScan));
     state.scheduled = setTimeout(() => {
       state.scheduled = null;
       state.lastScan = Date.now();
@@ -513,25 +504,49 @@
     }, wait);
   }
 
-  function stop() {
-    if (state.observer) state.observer.disconnect();
-    state.observer = null;
+  const signal = CANDIDATES + ',' + DE.RULES.flatMap(rule => rule.detect).join(',');
+  function changed(records) {
+    for (const r of records) {
+      const el = r.target;
+      if (el.nodeType === 1 && el.matches(CANDIDATES)) {
+        if (!state.busy && state.tries.has(el) && !D.isVisible(el)) state.tries.delete(el);
+        schedule();
+        return;
+      }
+      for (const node of r.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.matches(signal) || node.querySelector(signal) ||
+            (node.childElementCount && T.looksLikeConsentText((node.textContent || '').slice(0,600)))) {
+          schedule();
+          return;
+        }
+      }
+    }
   }
 
-  function start(options) {
-    state.report = (options && options.report) || state.report;
-    state.debug = !!(options && options.debug);
-    if (!document.documentElement) return;
+  function stop() {
+    state.epoch++;
+    state.observer?.disconnect();
+    state.observer = null;
+    clearTimeout(state.scheduled);
+    state.scheduled = null;
+    state.pending = false;
+  }
 
-    state.observer = new MutationObserver(schedule);
+  function start(options = {}) {
+    stop();
+    state.tries = new WeakMap();
+    state.report = options.report || state.report;
+    state.beforeAction = options.beforeAction;
+    state.debug = !!options.debug;
+    state.mode = options.mode || 'deep';
+    if (!document.documentElement) return;
+    state.observer = new MutationObserver(changed);
     state.observer.observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-      attributes: true,
+      childList: true, subtree: true, attributes: true,
       attributeFilter: ['class', 'style', 'hidden', 'aria-hidden', 'open']
     });
-    [0, 700, 1800, 3500].forEach((ms) => setTimeout(schedule, ms));
-    state.stopTimer = setTimeout(stop, LIFETIME_MS);
+    schedule();
   }
 
   DE.engine = { start, stop, scan, handle, findKnown, findGeneric, _state: state };

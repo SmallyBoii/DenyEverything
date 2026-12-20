@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>single</title>
+<div role="dialog">Cookie preferences
+<label><input type="checkbox" checked>Analytics</label><button>Save preferences</button></div>
+<script>
+window.state={};document.querySelector('button').onclick=()=>{state.saved=true;state.enabled=document.querySelector('input').checked;document.querySelector('div').hidden=true}
+</script>

@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>Provider selector coverage</title>
+<div id="mount"></div>
+<script>
+const state=window.state={rejects:0,accepts:0};
+const providers=[
+ ['id="cookiescript_injected"','id="cookiescript_reject"'],
+ ['id="coiOverlay"','id="declineButton"'],
+ ['id="ccc"','id="ccc-reject-settings"'],
+ ['id="moove_gdpr_cookie_info_bar"','class="moove-gdpr-infobar-reject-btn"'],
+ ['class="eu-cookie-compliance-banner"','class="decline-button"'],
+ ['class="cc-window"','class="cc-deny"'],
+ ['id="cookie-law-info-bar"','id="cookie_action_close_header_reject"'],
+ ['class="cookie-permission-container"','class="cookie-permission-button-decline"'],
+ ['id="real-cookie-banner"','data-action="consent-essential"'],
+ ['class="ch2-container"','class="ch2-deny-all-btn"'],
+ ['','data-tid="banner-decline"'],
+ ['','data-cookiefirst-action="reject"']
+];
+const mount=document.querySelector('#mount');
+mount.id='sliding-popup';
+function render() {
+  const item=providers.shift();
+  if (!item) return;
+  mount.innerHTML='<div '+item[0]+'><button>Accept all</button><button '+item[1]+'>Reject all</button></div>';
+  const [yes,no]=mount.querySelectorAll('button');
+  yes.onclick=()=>state.accepts++;
+  no.onclick=()=>{state.rejects++;mount.replaceChildren();setTimeout(render,40)};
+}
+render();
+</script>

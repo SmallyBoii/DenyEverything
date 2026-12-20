@@ -40,6 +40,7 @@
   // Menu entries (userscript manager icon -> this script). Only the top page registers them.
   if (window === window.top && has('GM_registerMenuCommand')) {
     const reload = () => location.reload();
+    if (enabled && !offHere) GM_registerMenuCommand('Scan this page again', () => globalThis.DE.engine.start({debug}));
     GM_registerMenuCommand(
       (offHere ? 'Turn ON for ' : 'Turn OFF for ') + topHost,
       () => {

@@ -83,4 +83,20 @@ check('consent text: bg', () => assert.equal(T.looksLikeConsentText('Този с
 check('consent text: privacy + partners', () => assert.equal(T.looksLikeConsentText('Your privacy matters. We share data with partners.'), true));
 check('consent text: ordinary', () => assert.equal(T.looksLikeConsentText('Welcome to my blog about gardening'), false));
 
+no(T.isSettings, ['Save preferences','Save choices','Save settings','Save and close','Save my choices']);
+yes(T.veto, ['Accept all','ОК, продължи','Давам съгласие','Reject all and subscribe', 'Rechazo y me suscribo',
+  'Reject all or accept all', 'Do not reject', 'Autorizar', 'Włącz wszystko', 'Accept selected']);
+no(T.veto, ['Continue without accepting', 'Не приемам', 'Allow only necessary cookies', 'Reject all']);
+yes(T.target, ['Do not sell or share my personal information','Opt-out of tracking','Object to all',
+  'Не продавайте личните ми данни','Ne pas vendre','No compartir','Block tracking','Disable ads']);
+no(T.target, ['Analytics', 'Personalization', 'Advertising cookies', 'Marketing']);
+for (const s of ['Do not opt out', 'Disable do not sell', 'Do not object', 'Do not disable ads']) {
+  check('ambiguous ' + s, () => assert.equal(T.target(s), null));
+}
+yes(T.isMore, ['Show more', 'Load more vendors', 'Покажи още']);
+yes(T.isNext, ['Next page','Следваща страница']);
+no(T.isNext, ['Next and subscribe','Continue']);
+yes(T.isReject, ['Nie wyrażam zgody','Не давам съгласие']);
+check('safe selection', () => assert.equal(T.veto('Allow selection',true),false));
+
 console.log(`${passed} checks passed${process.exitCode ? ', some FAILED' : ''}`);

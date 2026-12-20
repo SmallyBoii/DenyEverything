@@ -1,48 +1,42 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Deny Everything</title>
-  <link rel="stylesheet" href="popup.css">
-</head>
+<html lang="en"><head><meta charset="utf-8"><title>Deny Everything</title>
+<link rel="stylesheet" href="popup.css"><script defer src="popup.js"></script></head>
 <body>
-  <header>
-    <img src="../../icons/icon.svg" alt="" width="28" height="28">
-    <h1>Deny Everything</h1>
-  </header>
-
-  <section class="status" id="status" aria-live="polite">
-    <div class="big" id="big">–</div>
-    <div class="small" id="small"></div>
-  </section>
-
-  <label class="row">
-    <span>
-      <strong id="siteLabel">This site</strong>
-      <small>Deny cookie and tracking requests here</small>
-    </span>
-    <input type="checkbox" id="site" role="switch">
-  </label>
-
-  <label class="row">
-    <span>
-      <strong>Everywhere</strong>
-      <small>Master switch for all sites</small>
-    </span>
-    <input type="checkbox" id="all" role="switch">
-  </label>
-
-  <label class="row slim">
-    <span><small>Write what it does to the browser console</small></span>
-    <input type="checkbox" id="debug">
-  </label>
-
-  <footer>
-    <span id="total"></span>
-    <button id="reload" type="button" hidden>Reload page</button>
-  </footer>
-
-  <script src="popup.js"></script>
-</body>
-</html>
+<header><strong>Deny Everything</strong>
+<button data-panel="historyPanel" title="Local history" aria-label="Local history">◷</button>
+<button data-panel="settings" title="Settings" aria-label="Settings">⚙</button></header>
+<section id="home">
+<main>
+<small id="host"></small>
+<h1 id="headline" aria-live="polite">Checking…</h1>
+<p id="source"></p>
+<svg aria-hidden="true" viewBox="0 0 150 175"><path fill="#fff3ba" d="M22 10l4 14 12 4-12 4-4 14-4-14-13-4 13-4zm104 0 3 8 8 3-8 3-3 8-3-8-8-3 8-3z"/><path fill="#291842" d="M18 180Q26 149 45 131Q6 111 28 72L36 31L68 55Q81 52 96 55L129 32L132 79Q151 106 122 131L149 180Z"/><g fill="#ffdd86"><ellipse cx="57" cy="91" rx="14" ry="15"/><ellipse cx="105" cy="91" rx="14" ry="15"/></g><path stroke="#291842" stroke-width="6" stroke-linecap="round" d="M61 84v13m48-13v13"/><path fill="#ffac94" d="M74 105h14l-7 7z"/><path stroke="#291842" stroke-width="3" fill="#b9efc8" d="M41 117l34 12q1 36-34 47-31-12-34-47z"/><path stroke="#291842" stroke-width="6" d="M27 143l10 10 18-19" fill="none"/></svg>
+</main>
+<article>
+<div><b id="toggles">–</b>Changed</div>
+<div><b id="vendors">–</b>Vendors</div>
+<div id="remaining"><b id="allowed">–</b>Allowed flags</div>
+</article>
+<label>Protect this site<input type="checkbox" id="siteEnabled"></label>
+<label title="Send the Sec-GPC header on web requests across sites">Global Privacy Control<input type="checkbox" id="gpc"></label>
+<footer><button id="rescan">↻ &nbsp; Scan again</button><button data-panel="rules">Site rules &nbsp; ↗</button></footer>
+<button class="link" data-panel="details" id="receipt">View receipt</button>
+</section>
+<section hidden id="settings"><h2>Settings</h2>
+<label>Protect all sites<input id="enabled" type="checkbox"></label>
+<label>Local history<input id="history" type="checkbox"></label>
+<p>Keep the last 100 results on this device. Only hostnames and receipt details are stored. Private tabs are excluded. Turning this off clears history.</p>
+<label>Console logging<input id="debug" type="checkbox"></label>
+<h3>Global Privacy Control</h3><p>When enabled, send Sec-GPC on web requests across sites, including sites where banner handling is paused. This leaves Firefox’s own privacy setting alone.</p></section>
+<section hidden id="rules"><h2>Site rules</h2><p id="domain"></p>
+<label>Check detailed preferences<input type="radio" name="mode" value="deep"></label>
+<p>Look for vendor choices and legitimate interests before saving.</p>
+<label>Use direct refusal only<input type="radio" name="mode" value="quick"></label>
+<p>Use a clear reject button. Some vendor interests may remain enabled.</p></section>
+<section hidden id="details"><h2>Page receipts</h2><div id="receipts"></div>
+<p>Verified means the consent platform reported no active consent, legitimate interest or special feature flags after your choice. It cannot confirm what happens on the server.</p></section>
+<section hidden id="historyPanel"><h2>Local activity</h2><p id="counts"></p>
+<div id="records"></div><button id="clear" class="link">Clear local history</button></section>
+<button hidden id="back" data-panel="home">‹ &nbsp; Back</button>
+<p role="status" id="notice"></p>
+</body></html>

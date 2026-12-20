@@ -7,30 +7,34 @@
 (function (root) {
   'use strict';
 
-  const DE = (root.DE = root.DE || {});
+  const DE = (root.DE ||= /** @type {ConsentModules} */ ({}));
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
   const shadowOf = (el) => (el && (el.openOrClosedShadowRoot || el.shadowRoot)) || null;
 
-  // querySelectorAll that also looks inside (open and closed) shadow roots below `scope`.
+  // Share the shadow-host walk across queries within one synchronous pass.
+  let roots = new WeakMap();
+  function invalidate() { roots = new WeakMap(); }
   function collect(scope, selector, out = []) {
     if (!scope) return out;
-    if (scope.nodeType === 1) {
+    let shadows = roots.get(scope);
+    if (!shadows) {
+      shadows = [];
       const own = shadowOf(scope);
-      if (own) collect(own, selector, out);
+      if (own) shadows.push(own);
+      const all = scope.querySelectorAll('*');
+      if (all.length <= 8000) {
+        for (const el of all) {
+          const shadow = shadowOf(el);
+          if (shadow) shadows.push(shadow);
+        }
+      }
+      roots.set(scope, shadows);
+      queueMicrotask(() => roots.delete(scope));
     }
-    try {
-      out.push(...scope.querySelectorAll(selector));
-    } catch (e) {
-      return out;
-    }
-    const all = scope.querySelectorAll('*');
-    if (all.length > 8000) return out;
-    for (const el of all) {
-      const sr = shadowOf(el);
-      if (sr) collect(sr, selector, out);
-    }
+    for (const el of scope.querySelectorAll(selector)) out.push(el);
+    for (const shadow of shadows) collect(shadow, selector, out);
     return out;
   }
 
@@ -52,6 +56,8 @@
   function texts(el) {
     const out = [];
     const inner = el.textContent;
+    const labelled = ariaName(el);
+    if (labelled) out.push(labelled);
     // anything longer than a button label is a wrapper, not a button: skip the expensive text matching
     if (inner && inner.length <= 200 && inner.trim()) out.push(inner);
     if (typeof el.value === 'string' && /^(button|submit)$/i.test(el.type || '') && el.value) out.push(el.value);
@@ -64,13 +70,12 @@
 
   // A link that would leave the page is never a consent control.
   function leavesPage(el) {
-    if (el.tagName !== 'A') return false;
-    const href = el.getAttribute('href');
-    if (!href || href === '#' || href.startsWith('#') || /^javascript:/i.test(href)) return false;
-    return true;
+    const link = el.closest('a[href]');
+    return !!link && !/^#/.test(link.getAttribute('href'));
   }
 
   function click(el) {
+    if (!el.isConnected || isLocked(el) || leavesPage(el)) return;
     const opts = { bubbles: true, cancelable: true, composed: true };
     try {
       el.dispatchEvent(new PointerEvent('pointerdown', opts));
@@ -80,7 +85,7 @@
       el.dispatchEvent(new PointerEvent('pointerup', opts));
     } catch (e) {}
     el.dispatchEvent(new MouseEvent('mouseup', opts));
-    el.click();
+    if (el.isConnected && !isLocked(el) && !leavesPage(el)) el.click();
   }
 
   // ------------------------------------------------------------------ toggles
@@ -108,7 +113,7 @@
       el.readOnly ||
       el.getAttribute('aria-disabled') === 'true' ||
       el.getAttribute('aria-readonly') === 'true' ||
-      el.closest('[disabled], fieldset:disabled')
+      el.closest('[disabled], [aria-disabled="true"], [inert]')
     );
   }
 
@@ -121,8 +126,8 @@
     let node = el;
     for (let i = 0; i < 6 && node.parentElement; i++) {
       const parent = node.parentElement;
+      if (parent.childElementCount > 16 || (parent.textContent || '').length > 300) break;
       if ([...parent.querySelectorAll(all)].some((c) => !own.has(c) && !el.contains(c) && !c.contains(el))) break;
-      if ((parent.textContent || '').length > 300) break;
       node = parent;
       best = parent;
     }
@@ -130,17 +135,26 @@
   }
 
   // The short name of a control: its <label>, else aria-label / title / value, else text next to it.
+  function ariaName(el) {
+    const ids = el.getAttribute('aria-labelledby');
+    return ids ? ids.trim().split(/\s+/).slice(0, 6).map(id => el.getRootNode().getElementById?.(id)?.textContent || '').join(' ').trim() : '';
+  }
+
   function labelOf(el) {
     const clean = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     if (el.labels && el.labels.length && clean(el.labels[0].textContent)) return clean(el.labels[0].textContent);
     const wrap = el.closest && el.closest('label');
     if (wrap && clean(wrap.textContent)) return clean(wrap.textContent);
-    for (const attr of ['aria-label', 'title', 'value']) {
+    const named = ariaName(el);
+    if (named) return clean(named);
+    for (const attr of ['aria-label', 'title']) {
       const v = el.getAttribute && clean(el.getAttribute(attr));
       if (v) return v;
     }
+    if (clean(el.textContent)) return clean(el.textContent);
+    if (el.matches(RADIO_SEL) && el.getAttribute('value')) return clean(el.getAttribute('value'));
     const next = el.nextElementSibling;
-    if (next && clean(next.textContent)) return clean(next.textContent);
+    if (next && next.matches("label,span,b,strong") && !next.querySelector(TOGGLE_SEL) && clean(next.textContent)) return clean(next.textContent);
     if (el.parentElement && el.parentElement.querySelectorAll(RADIO_SEL).length === 1) {
       return clean(el.parentElement.textContent);
     }
@@ -152,8 +166,11 @@
   // Radio buttons grouped the way the page groups them (same form + name, or same parent).
   function radioGroups(scope) {
     const groups = new Map();
+    const forms = new Map();
     for (const el of collect(scope, RADIO_SEL)) {
-      const key = el.matches('input') && el.name ? 'n:' + (el.form ? 'f' : '') + el.name : el.parentElement;
+      const form = el.form || el.getRootNode();
+      if (!forms.has(form)) forms.set(form, forms.size);
+      const key = el.matches('input') && el.name ? forms.get(form) + ':' + el.name : el.closest('[role="radiogroup"]') || el.parentElement;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(el);
     }
@@ -161,7 +178,7 @@
   }
 
   DE.dom = {
-    sleep,
+    invalidate, sleep,
     collect,
     isVisible,
     isRendered,

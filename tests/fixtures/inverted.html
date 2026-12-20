@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>inverted</title>
+<div role="dialog">Cookie preferences
+<label><input type="checkbox" checked id="keep"> Do not sell or share my personal information</label>
+<label><input type="checkbox" id="opt"> Opt out of targeted advertising</label>
+<label><input type="checkbox" checked id="track"> Analytics</label>
+<label><input type="checkbox" id="bg"> Не продавайте личните ми данни</label>
+<button>Save preferences</button></div>
+<script>
+window.state={};document.querySelector('button').onclick=()=>{state.saved=true;state.values=Array.from(document.querySelectorAll('input'),e=>e.checked);document.querySelector('div').hidden=true}
+</script>

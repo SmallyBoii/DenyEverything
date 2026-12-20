@@ -1,0 +1,23 @@
+<!doctype html><meta charset="utf-8"><title>fc</title>
+<iframe hidden name="__tcfapiLocator"></iframe>
+<div class="fc-consent-root">
+<div class="fc-dialog" role="dialog">Cookie settings
+<label><input type="checkbox" checked>Personalisation</label>
+<button class="fc-manage-vendors">Предпочитания за доставчиците</button>
+<button class="fc-confirm-choices">Save preferences</button></div>
+<div class="fc-dialog fc-vendor-preferences-dialog" hidden>
+<label><input type="checkbox" checked class="gvl-vendor" data-id="12">Vendor Twelve</label>
+<button id="disclosure">Show more</button>
+<button class="fc-confirm-choices">Save preferences</button></div></div>
+<script>
+window.state={disclosures:0};let call;
+window.addEventListener('message',e=>{const c=e.data?.__tcfapiCall;if(c?.command==='addEventListener')call=c.callId});
+const [first,second]=document.querySelectorAll('.fc-dialog');
+document.querySelector('.fc-manage-vendors').onclick=()=>{first.hidden=true;second.hidden=false};
+document.getElementById('disclosure').onclick=()=>state.disclosures++;
+for(const b of document.querySelectorAll('.fc-confirm-choices')) b.onclick=()=>{
+ state.saved=true; state.values=[...document.querySelectorAll('input')].map(e=>e.checked);
+ document.querySelector('.fc-consent-root').hidden=true;
+ window.postMessage({__tcfapiReturn:{callId:call,success:true,returnValue:{listenerId:1,cmpStatus:'loaded',eventStatus:'useractioncomplete',gdprApplies:true,purpose:{consents:{1:false},legitimateInterests:{1:false}},vendor:{consents:{},legitimateInterests:{}},specialFeatureOptins:{}}}},'*');
+}
+</script>

@@ -9,14 +9,13 @@
  *
  * Note: this checks the script's logic, not a particular userscript manager's sandbox.
  */
-const http = require('node:http');
+const createFixtureServer = require('./server');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Builder } = require('selenium-webdriver');
 const firefox = require('selenium-webdriver/firefox');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const FIXTURES = path.join(ROOT, 'tests', 'fixtures');
 const script = fs.readFileSync(path.join(ROOT, 'dist', 'deny-everything.user.js'), 'utf8');
 const tests = require('./cases.js');
 
@@ -27,11 +26,7 @@ const GM_STUB = `
   window.GM_registerMenuCommand = (name, fn) => { window.__gm.menu.push(name); };
 `;
 
-const server = http.createServer((req, res) => {
-  const file = path.join(FIXTURES, path.normalize(decodeURIComponent(req.url.split('?')[0])).replace(/^([/\\])+/, ''));
-  if (!file.startsWith(FIXTURES) || !fs.existsSync(file)) return res.writeHead(404).end('not found');
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(fs.readFileSync(file));
-});
+const server = createFixtureServer();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readState = async (d) => JSON.parse(await d.executeScript('return JSON.stringify(window.state)'));
@@ -87,7 +82,7 @@ async function waitFor(d, pred, ms = 15000) {
     await d.executeScript(GM_STUB + script);
     const menu = await d.executeScript('return window.__gm.menu');
     console.log('\nmenu entries: ' + JSON.stringify(menu));
-    if (menu.length !== 3) failed++;
+    if (menu.length !== 4 || !menu.includes('Scan this page again')) failed++;
   } finally {
     await d.quit().catch(() => {});
     server.close();

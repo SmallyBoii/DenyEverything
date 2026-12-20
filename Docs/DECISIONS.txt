@@ -1,0 +1,15 @@
+Design decisions
+================
+
+1. Report uncertainty.
+    A closed dialog alone does not establish a negative consent decision.
+    An unresolved result takes priority over other results on the tab.
+
+2. Limit interactions.
+    A persistent observer handles late banners. Each attempt has a
+    finite budget and avoids ambiguous switches, paid choices and links
+    that leave the current page. Manual retry starts another attempt.
+
+3. Keep site history optional.
+    Local totals and temporary receipts support the popup. Saving a
+    list of previously visited hosts is a separate choice, off by default.

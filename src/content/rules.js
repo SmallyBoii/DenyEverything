@@ -20,7 +20,7 @@
 (function (root) {
   'use strict';
 
-  const DE = (root.DE = root.DE || {});
+  const DE = (root.DE ||= /** @type {ConsentModules} */ ({}));
 
   DE.RULES = [
     // ---- platforms with a legitimate-interest layer: open the preferences and switch it all off
@@ -93,6 +93,16 @@
       quick: true
     },
 
+    { name: 'CookieScript', detect: ['#cookiescript_injected'], reject: ['#cookiescript_reject'], settings: ['#cookiescript_manage'], save: ['#cookiescript_save'] },
+    { name: 'Cookie Information', detect: ['#coiOverlay', '#coi-banner-wrapper'], reject: ['#declineButton'] },
+    { name: 'Civic', detect: ['#ccc'], reject: ['#ccc-reject-settings', '#ccc-recommended-settings-reject'] },
+    { name: 'Moove GDPR', detect: ['#moove_gdpr_cookie_info_bar'], reject: ['.moove-gdpr-infobar-reject-btn'], quick: true },
+    { name: 'Drupal EU Cookie Compliance', detect: ['#sliding-popup .eu-cookie-compliance-banner'], reject: ['.decline-button'], quick: true },
+    { name: 'Cookie Consent', detect: ['.cc-window'], reject: ['.cc-deny'], quick: true },
+    { name: 'WebToffee', detect: ['#cookie-law-info-bar'], reject: ['#cookie_action_close_header_reject'], quick: true },
+    { name: 'Shopware', detect: ['.cookie-permission-container'], reject: ['.cookie-permission-button-decline'], quick: true },
+    { name: 'Real Cookie Banner', detect: ['#real-cookie-banner'], reject: ['[data-action="consent-essential"]'], quick: true },
+    { name: 'CookieHub', detect: ['.ch2-container'], reject: ['.ch2-deny-all-btn'], quick: true },
     // ---- platforms whose reject button already covers everything
     { name: 'CookieYes', detect: ['.cky-consent-container', '.cky-consent-bar'], reject: ['.cky-btn-reject'], quick: true },
     { name: 'Complianz', detect: ['#cmplz-cookiebanner-container', '.cmplz-cookiebanner'], reject: ['.cmplz-btn.cmplz-deny', '.cmplz-deny'], quick: true },

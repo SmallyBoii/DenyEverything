@@ -1,0 +1,18 @@
+How a banner is handled
+=======================
+
+    The background script reads the top-level site rules for each frame.
+    The bootstrap starts a mutation observer when protection is active.
+    The engine combines provider selectors with text, visibility and
+    action checks. It looks for preference screens, changes optional
+    controls, revisits lazy vendor lists and checks state before saving.
+
+    The TCF listener reads the platform's reported flags. It is removed
+    when the operation finishes. No raw consent string is saved. The
+    background serializes frame reports and can reconnect an outstanding
+    action with a decision after a navigation on the same host.
+
+    Popup views read session receipts, settings and optional local
+    history. The Global Privacy Control option uses a browser-managed
+    request header rule. The userscript only bundles the page engine
+    and a separate menu wrapper.

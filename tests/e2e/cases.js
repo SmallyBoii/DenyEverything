@@ -92,5 +92,59 @@ module.exports = [
     page: 'accept-only.html',
     settle: 5000,
     check: (s) => assert.equal(s.clicks, 0)
+  },
+  {
+    name: 'reject selector conflicts and unsafe controls',
+    page: 'mismatch.html',
+    settle: 1900,
+    check: s => { assert.equal(s.clicks,0); }
+  },
+  {
+    name: 'preserve opt-outs and disable tracking',
+    page: 'inverted.html',
+    until: s => s.saved,
+    check: s => { assert.deepEqual(s.values,[true,true,false,true]); }
+  },
+  {
+    name: 'a single switch must change before saving',
+    page: 'single.html',
+    until: s => s.saved,
+    check: s => { assert.equal(s.saved,true); assert.equal(s.enabled,false); }
+  },
+  {
+    name: 'delayed vendor rows and pagination',
+    page: 'lazy.html',
+    until: s => s.saved,
+    check: s => { assert.equal(s.first,false); assert.equal(s.second,false); }
+  },
+  {
+    name: 'no save after cancelled change',
+    page: 'cancelled.html',
+    settle: 1900,
+    check: s => { assert.deepEqual(s,{clicks:1,saves:0}); }
+  },
+  {
+    name: 'no repeated clicks when rejection is ignored',
+    page: 'ignored.html',
+    settle: 1900,
+    check: s => { assert.equal(s.clicks,1); }
+  },
+  {
+    name: 'double negative needs review',
+    page: 'negative.html',
+    settle: 1300,
+    check: s => { assert.equal(s.clicks,0); }
+  },
+  {
+    name: 'sibling vendor screen and sparse TCF result',
+    page: 'fc.html',
+    until: s => s.saved,
+    check: s => { assert.deepEqual(s.values,[false,false]); assert.equal(s.disclosures,0); }
+  },
+  {
+    name: 'new provider selectors, including selectors on the button itself',
+    page: 'providers.html',
+    until: s => s.rejects === 12 || s.accepts,
+    check: s => { assert.equal(s.rejects,12); assert.equal(s.accepts,0); }
   }
 ];

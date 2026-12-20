@@ -1,0 +1,23 @@
+Deny Everything release history
+===============================
+
+0.2.1
+-----
+    Introduces Smally Public License 1.0 for the GitHub release. Includes
+    notices in the extension and userscript. No change to previous MIT
+    grants, including Firefox Add-ons 0.2.0.
+
+0.2.0
+-----
+    Added 10 provider rules, separate vendor screens, opt-out recognition,
+    guarded actions, checks after changes, delayed and paged lists, ongoing
+    detection, and consent verification when readable.
+
+    Added the Orchid guardian popup, page receipts, manual rescanning,
+    site rules, an optional privacy signal and optional local history.
+
+    Tested 18 local cases in Firefox with the extension, plain userscript
+    and a manager API stand-in. Desktop only. Live checks found clear
+    refusals on Nova and Mediapool, inconsistent results on Dnes and
+    remaining flags on Onet. No verified refusal on Marca, the Guardian
+    or the Independent. Results depend on the site, country and time.

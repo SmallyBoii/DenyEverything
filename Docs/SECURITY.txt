@@ -1,0 +1,10 @@
+Reporting a problem
+===================
+
+    Use private vulnerability reporting on GitHub when available. Do not
+    include private cookies, raw consent strings or personal browsing logs
+    in public reports. A small HTML fixture with fictional data is useful.
+
+    The extension needs site access to read consent controls in frames.
+    The header permission supports the optional Global Privacy Control
+    signal. The extension cannot guarantee that sites honor preferences.

@@ -8,25 +8,14 @@
  *
  * Environment: FIREFOX_BIN to point at a specific firefox.exe, HEADFUL=1 to watch it run.
  */
-const http = require('node:http');
-const fs = require('node:fs');
+const createFixtureServer = require('./server');
 const path = require('node:path');
-const assert = require('node:assert/strict');
 const { Builder } = require('selenium-webdriver');
 const firefox = require('selenium-webdriver/firefox');
 
 const ROOT = path.resolve(__dirname, '..', '..');
-const FIXTURES = path.join(ROOT, 'tests', 'fixtures');
-
 function serve() {
-  const server = http.createServer((req, res) => {
-    const file = path.join(FIXTURES, path.normalize(decodeURIComponent(req.url.split('?')[0])).replace(/^([/\\])+/, ''));
-    if (!file.startsWith(FIXTURES) || !fs.existsSync(file)) {
-      res.writeHead(404).end('not found');
-      return;
-    }
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(fs.readFileSync(file));
-  });
+  const server = createFixtureServer();
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
